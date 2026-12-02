@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Station Rotation Timer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--blue:#044E8A;--teal:#00ABA0;--navy:rgba(6,18,40,.84);--amber:#ffb020;--red:#ff3b30;--ui-bg:#0e1726;--ui-card:#16223a;--ui-line:#27385a;--ui-txt:#e8eefc;--ui-dim:#8ea0c4}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;color:#fff;font-family:"Segoe UI",system-ui,Arial,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+.hide{display:none!important}
+
+/* ================= STAGE (1920x1080 design canvas) ================= */
+.fit{position:relative;overflow:hidden;background:#000}
+.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:#3a1020;user-select:none}
+.stage .bg{position:absolute;inset:0;background:url("assets/bg.webp") center/cover no-repeat}
+.stage .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,8,30,.38) 0%,rgba(20,8,30,.12) 28%,rgba(20,8,30,.45) 100%)}
+.stage .vig{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 0 rgba(255,0,0,0)}
+.stage.danger .vig{animation:vig 1s ease-out infinite}
+.stage.over .vig{box-shadow:inset 0 0 260px 40px rgba(255,30,30,.55);animation:vigover 1.2s ease-in-out infinite}
+@keyframes vig{0%{box-shadow:inset 0 0 280px 70px rgba(255,20,20,.75)}100%{box-shadow:inset 0 0 180px 10px rgba(255,20,20,.1)}}
+@keyframes vigover{0%,100%{box-shadow:inset 0 0 260px 40px rgba(255,30,30,.7)}50%{box-shadow:inset 0 0 220px 20px rgba(255,30,30,.25)}}
+.stage .logo{position:absolute;top:16px;left:50%;transform:translateX(-50%);height:128px;padding:6px 10px;display:flex;align-items:center;z-index:5;filter:drop-shadow(0 0 10px rgba(255,255,255,.9)) drop-shadow(0 0 22px rgba(255,255,255,.6))}
+.stage .logo img{height:100%;display:block}
+.stage .v{position:absolute;inset:0;display:none}
+.stage[data-v="play"] .v-play,.stage[data-v="hold"] .v-hold,.stage[data-v="done"] .v-done{display:block}
+
+/* play view */
+.badge{position:absolute;left:40px;top:24px;height:128px;padding:0 34px;display:flex;align-items:baseline;gap:16px;background:var(--navy);border-radius:28px;border:3px solid rgba(255,255,255,.18);line-height:128px}
+.badge .b-lab{font-size:30px;font-weight:700;letter-spacing:.16em;color:#9fe7e1}
+.badge .b-num{font-size:104px;font-weight:900;line-height:128px;color:#fff}
+.badge .b-of{font-size:36px;font-weight:700;color:rgba(255,255,255,.7)}
+.hdr-r{position:absolute;right:40px;top:24px;height:128px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:12px;max-width:560px}
+.hdr-r .evt{font-size:28px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.7);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chip{font-size:34px;font-weight:800;letter-spacing:.12em;padding:8px 30px;border-radius:999px;background:var(--navy);border:3px solid rgba(255,255,255,.25)}
+.chip.live{background:#0a7a3d;border-color:#58e08e}
+.chip.rot{background:#00757a;border-color:#6ff2ea}
+.chip.paused{background:#8a5a00;border-color:var(--amber)}
+.chip.fin{background:#a3140f;border-color:#ff8a82}
+.timer{position:absolute;left:50%;top:168px;transform:translateX(-50%);width:1000px;height:262px;border-radius:40px;background:rgba(6,16,36,.8);border:4px solid rgba(255,255,255,.22);text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.timer .t-lab{font-size:34px;font-weight:800;letter-spacing:.16em;color:#9fe7e1;margin-top:16px;height:44px;white-space:nowrap}
+.timer .t-dig{font-size:196px;font-weight:900;line-height:190px;letter-spacing:-2px;font-variant-numeric:tabular-nums;margin-top:2px;display:inline-block}
+.stage[data-phase="rotate"] .timer{background:rgba(0,62,96,.88);border-color:var(--teal)}
+.timer.warn .t-dig{color:var(--amber)}
+.timer.danger .t-dig{color:var(--red);animation:pulse 1s ease-out infinite;text-shadow:0 0 40px rgba(255,40,40,.8)}
+.timer.over .t-dig{color:var(--red);animation:blink 1s steps(2) infinite}
+.timer.over .t-lab{color:#ff9b94}
+@keyframes pulse{0%{transform:scale(1.2)}100%{transform:scale(1)}}
+@keyframes blink{50%{opacity:.25}}
+.grid{position:absolute;left:40px;right:40px;top:450px;bottom:30px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:18px}
+.card{display:flex;align-items:center;gap:20px;padding:16px 20px;background:var(--navy);border-radius:26px;border:3px solid rgba(255,255,255,.16);border-left:10px solid var(--teal);min-width:0}
+.stage[data-phase="rotate"] .card{border-left-color:var(--amber)}
+.card .num{flex:none;width:92px;height:92px;border-radius:50%;background:var(--teal);color:#032a28;font-size:60px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.stage[data-phase="rotate"] .card .num{background:var(--amber);color:#3a2600}
+.card .cb{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.card .sname{font-size:34px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .teams{display:flex;gap:12px}
+.tp{flex:1;min-width:0;height:78px;border-radius:16px;background:rgba(255,255,255,.15);border:2px solid rgba(255,255,255,.3);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;line-height:1.05;padding:0 8px}
+.tp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tp small{font-size:19px;font-weight:600;color:#ffd98a;margin-top:2px}
+
+/* holding view */
+.v-hold .full{position:absolute;inset:0;background:url("assets/holding.webp") center/cover no-repeat}
+.stage[data-v="hold"] .logo,.stage[data-v="hold"] .shade{display:none}
+.v-done .d-big{position:absolute;left:0;right:0;top:360px;text-align:center;font-size:170px;font-weight:900;text-shadow:0 6px 30px rgba(0,0,0,.8)}
+.v-done .d-sub{position:absolute;left:0;right:0;top:600px;text-align:center;font-size:64px;font-weight:700;text-shadow:0 4px 20px rgba(0,0,0,.8)}
+
+/* ================= LANDING ================= */
+#landing{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;background:url("assets/bg.webp") center/cover}
+#landing:before{content:"";position:absolute;inset:0;background:rgba(10,10,30,.55)}
+#landing>*{position:relative}
+#landing .lg{height:110px;filter:drop-shadow(0 0 10px #fff) drop-shadow(0 0 22px rgba(255,255,255,.7))}
+#landing h1{font-size:44px;font-weight:800}
+#landing .opts{display:flex;gap:26px}
+#landing .opt{width:340px;padding:34px 26px;border-radius:24px;background:var(--navy);border:3px solid rgba(255,255,255,.25);cursor:pointer;text-align:center;transition:.15s}
+#landing .opt:hover{transform:translateY(-4px);border-color:var(--teal)}
+#landing .opt b{display:block;font-size:30px;margin-bottom:10px}
+#landing .opt span{font-size:17px;color:#cfe;opacity:.85}
+#landing p{font-size:16px;opacity:.8;max-width:760px;text-align:center}
+
+/* ================= DISPLAY ================= */
+#display{position:fixed;inset:0;background:#000}
+#display .fit{position:absolute;inset:0}
+#display.idle{cursor:none}
+.dbar{position:fixed;top:12px;right:12px;display:flex;gap:8px;z-index:50;opacity:0;transition:.25s}
+#display:not(.idle) .dbar{opacity:.9}
+.dbar button{background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:8px 14px;font-size:14px;cursor:pointer}
+.dbar button:hover{background:rgba(0,0,0,.85)}
+.snd-note{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.75);border:1px solid var(--amber);color:var(--amber);padding:10px 22px;border-radius:999px;font-size:16px;z-index:50}
+
+/* ================= HOST ================= */
+#host{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ui-bg);color:var(--ui-txt);font-size:14px}
+.hbar{display:flex;align-items:center;gap:14px;padding:10px 18px;background:#0a1220;border-bottom:1px solid var(--ui-line)}
+.hbar img{height:34px}
+.hbar h2{font-size:17px;font-weight:700;flex:1}
+.btn{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--teal)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.pri{background:var(--teal);color:#032a28;border-color:var(--teal)}
+.btn.warn{background:#7a3a00;border-color:#d17a00}
+.btn.on{background:#0a7a3d;border-color:#58e08e}
+.hgrid{flex:1;min-height:0;display:grid;grid-template-columns:clamp(520px,36vw,720px) 1fr;gap:16px;padding:16px}
+.hleft,.hright{min-height:0;display:flex;flex-direction:column;gap:14px}
+.hleft{overflow:auto}
+.preview{aspect-ratio:16/9;width:100%;border-radius:12px;border:1px solid var(--ui-line);flex:none}
+.panel{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:14px;padding:14px}
+.info{font-size:15px;color:var(--ui-dim);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.info b{color:#fff}
+.nextbtn{width:100%;font-size:22px;padding:18px;border-radius:14px;margin-top:10px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.row>.btn{flex:1}
+.lab{font-size:12px;color:var(--ui-dim);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 6px}
+.kbd{font-size:12px;color:var(--ui-dim);line-height:1.8}
+.kbd kbd{background:#0a1220;border:1px solid var(--ui-line);border-radius:5px;padding:1px 7px;color:#fff;font-size:11px}
+.tabs{display:flex;gap:6px;flex:none}
+.tabs button{background:transparent;border:1px solid var(--ui-line);border-radius:10px 10px 0 0;padding:9px 16px;cursor:pointer;font-weight:600;color:var(--ui-dim)}
+.tabs button.act{background:var(--ui-card);color:#fff;border-bottom-color:var(--ui-card)}
+.pane{flex:1;min-height:0;overflow:auto;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:0 14px 14px 14px;padding:16px;margin-top:-15px}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12px;color:var(--ui-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+.field input[type=text],.field input[type=number],.field select,.field textarea{width:100%;background:#0a1220;border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px}
+.field textarea{height:360px;resize:vertical;line-height:1.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.chk{display:flex;gap:10px;align-items:center;margin:10px 0;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--teal)}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.stat{background:#0a1220;border:1px solid var(--ui-line);border-radius:8px;padding:6px 12px;font-size:13px}
+.stat.bad{border-color:#ff6b61;color:#ffb3ad}.stat.good{border-color:#3fbf7a;color:#a8f0c6}
+table.sch{border-collapse:collapse;width:100%;font-size:12px}
+table.sch th,table.sch td{border:1px solid var(--ui-line);padding:3px;text-align:center;vertical-align:middle}
+table.sch th{background:#0a1220;font-weight:600;color:var(--ui-dim);position:sticky;top:0}
+table.sch tr.cur td,table.sch tr.cur th.rh{background:#0e3a5a}
+.ch{display:block;margin:2px auto;padding:2px 4px;border-radius:5px;background:#0a1220;border:1px solid var(--ui-line);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92px}
+.ch:hover{border-color:var(--teal)}
+.ch.sel{background:var(--teal);color:#032a28;border-color:#fff}
+.ch.rep{border-color:#ff6b61;color:#ffb3ad}
+.rh button{font-size:11px;margin-top:3px;padding:2px 8px}
+.hint{font-size:12px;color:var(--ui-dim);margin:6px 0}
+.thumb{max-width:300px;max-height:170px;border-radius:8px;border:1px solid var(--ui-line);display:block;margin:8px 0}
+</style>
+</head>
+<body>
+
+<!-- ============ LANDING ============ -->
+<div id="landing" class="hide">
+  <img class="lg" src="assets/logo.png" alt="Vestigo">
+  <h1>Station Rotation Timer</h1>
+  <div class="opts">
+    <div class="opt" data-go="host"><b>🎛 Host / Controller</b><span>Control rounds, timer, schedule, holding slide and settings.</span></div>
+    <div class="opt" data-go="display"><b>📽 Projector Display</b><span>Clean full-screen view for a room. Open one per screen.</span></div>
+  </div>
+  <p>All windows must be on the same device &amp; browser. Open one Host window and one Projector Display window per room — they stay in sync automatically.</p>
+</div>
+
+<!-- ============ DISPLAY ============ -->
+<div id="display" class="hide">
+  <div class="fit" id="dispFit"></div>
+  <div class="dbar"><button id="dMute">🔊 Sound</button><button id="dFs">⛶ Fullscreen</button></div>
+  <div class="snd-note hide" id="sndNote">🔊 Click anywhere once to enable sound</div>
+</div>
+
+<!-- ============ HOST ============ -->
+<div id="host" class="hide">
+  <div class="hbar">
+    <img src="assets/logo.png" alt="Vestigo">
+    <h2>Station Rotation — Host Controller</h2>
+    <button class="btn" id="hOpen">📽 Open Projector Window</button>
+    <button class="btn" id="hFs">⛶ Fullscreen</button>
+  </div>
+  <div class="hgrid">
+    <section class="hleft">
+      <div class="fit preview" id="hostPrev"></div>
+      <div class="panel">
+        <div class="info" id="hInfo"></div>
+        <button class="btn pri nextbtn" id="bNext"></button>
+        <div class="row">
+          <button class="btn" id="bPrev">◀ Back</button>
+          <button class="btn" id="bPause">⏸ Pause</button>
+          <button class="btn" id="bReset">↺ Reset</button>
+          <button class="btn" id="bHold">🖼 Holding Slide</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="bM30">−30s</button>
+          <button class="btn" id="bP30">+30s</button>
+          <select class="btn" id="bJump" title="Jump to round"></select>
+        </div>
+        <div class="lab">Shortcuts (host &amp; projector windows)</div>
+        <div class="kbd"><kbd>Space</kbd> / <kbd>→</kbd> Next &nbsp; <kbd>←</kbd> Back &nbsp; <kbd>P</kbd> Pause/Resume &nbsp; <kbd>H</kbd> Holding slide &nbsp; <kbd>F</kbd> Fullscreen &nbsp; <kbd>M</kbd> Mute this window</div>
+      </div>
+    </section>
+    <section class="hright">
+      <div class="tabs" id="tabs">
+        <button data-t="sch" class="act">Schedule</button>
+        <button data-t="names">Teams &amp; Stations</button>
+        <button data-t="hold">Holding Slide</button>
+        <button data-t="set">Timing &amp; Sound</button>
+      </div>
+      <div class="pane" id="pane-sch">
+        <div class="row" style="margin-top:0">
+          <button class="btn pri" id="sRegen">🔀 Regenerate schedule</button>
+          <button class="btn" id="sReset">Reset to default pattern</button>
+        </div>
+        <div class="stats" id="sStats"></div>
+        <div class="hint">Tweak: click one team chip, then another chip <b>in the same round</b> to swap them. Red chip = team repeats a station from an earlier round. “Show” jumps the projector to that round.</div>
+        <div id="sTable"></div>
+      </div>
+      <div class="pane hide" id="pane-names">
+        <div class="two">
+          <div class="field"><label>Teams (one per line, 18)</label><textarea id="nTeams"></textarea></div>
+          <div class="field"><label>Stations (one per line, 9)</label><textarea id="nStations"></textarea></div>
+        </div>
+        <div class="hint">Names apply instantly to all screens. Extra lines are ignored; missing lines fall back to defaults.</div>
+      </div>
+      <div class="pane hide" id="pane-hold">
+        <div class="field"><label>Event title (shown top-right during rounds)</label><input type="text" id="hTitle"></div>
+                <div class="field"><label>Custom holding image (leave empty to use the default “Transform for Excellence” picture)</label>
+          <input type="file" id="hFile" accept="image/*">
+          <img class="thumb hide" id="hThumb">
+          <div class="row" style="margin-top:6px"><button class="btn" id="hClear">Back to default picture</button><button class="btn pri" id="hShow">Show holding slide now</button></div>
+        </div>
+        <div class="hint">A custom image fills the whole screen and is saved in this browser (localStorage) and synced to all projector windows. Large images are auto-resized.</div>
+      </div>
+      <div class="pane hide" id="pane-set">
+        <div class="two">
+          <div class="field"><label>Number of rounds (1–9)</label><input type="number" id="oRounds" min="1" max="9"></div>
+          <div class="field"><label>Round length (seconds)</label><input type="number" id="oRound" min="10" max="3600"></div>
+          <div class="field"><label>Rotation interval (seconds)</label><input type="number" id="oRot" min="5" max="300"></div>
+        </div>
+        <label class="chk"><input type="checkbox" id="oAuto"> <span><b>Auto-advance</b> — round ends → rotation countdown → next round, all automatically.<br><span class="hint">Off = manual: timer stops at 0 and waits for “Next”.</span></span></label>
+        <label class="chk"><input type="checkbox" id="oSound"> <span><b>Sound on this window</b> (last-3-seconds tension, time-up horn, “go” chime). Off by default on Host so it doesn’t double up with the projector.</span></label>
+        <div class="row">
+          <button class="btn" id="tTense">▶ Test last-3-seconds</button>
+          <button class="btn" id="tHorn">▶ Test time-up horn</button>
+          <button class="btn" id="tGo">▶ Test “GO” chime</button>
+        </div>
+        <div class="hint">Tip: click anywhere in a projector window once so the browser allows audio.</div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+const LOGO="assets/logo.png";
+const $=s=>document.querySelector(s);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const NT=18,NS=9;
+
+/* ================= SCHEDULE ================= */
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function makeSchedule(randomize){
+  /* Teams split in two groups of 9 (A,B). Group A moves +1 station per round,
+     group B moves +a (a in {2,5,8}). Every A team meets every B team exactly once
+     in 9 rounds, and every team visits all 9 stations exactly once. */
+  const perm=[...Array(NT).keys()];let a=2,off=0;const sp=[...Array(NS).keys()];
+  if(randomize){shuffle(perm);shuffle(sp);a=[2,5,8][Math.floor(Math.random()*3)];off=Math.floor(Math.random()*9)}
+  const out=[];
+  for(let r=0;r<9;r++){
+    const rr=r+off,cells=Array.from({length:NS},()=>[]);
+    for(let i=0;i<9;i++)cells[sp[(i+rr)%9]].push(perm[i]);
+    for(let j=0;j<9;j++)cells[sp[(j+a*rr)%9]].push(perm[9+j]);
+    out.push(cells);
+  }
+  return out;
+}
+function scheduleStats(s){
+  const seen=Array.from({length:NT},()=>new Map()),pairs=new Map();let repSt=0,repPair=0;
+  for(let r=0;r<s.rounds;r++)s.schedule[r].forEach((c,st)=>{
+    c.forEach(t=>{const m=seen[t];m.set(st,(m.get(st)||0)+1);if(m.get(st)===2)repSt++});
+    const k=Math.min(c[0],c[1])+"-"+Math.max(c[0],c[1]);pairs.set(k,(pairs.get(k)||0)+1);if(pairs.get(k)===2)repPair++;
+  });
+  return {repSt,repPair,uniquePairs:pairs.size};
+}
+function stationOf(s,r,team){return s.schedule[r].findIndex(c=>c.includes(team))}
+
+/* ================= STATE ================= */
+const KEY="gs.state.v1";
+function defaultState(){
+  return {rev:0,
+    teams:Array.from({length:NT},(_,i)=>"Team "+(i+1)),
+    stations:["Hole Tarp","Don’t Touch That Color","Memory Sequence Relay","Balloon Lift","Fish Race","Hoop & Stick","Storm in a Glass","Table Ball Roll","Crazy Can"],
+    schedule:makeSchedule(false),rounds:9,roundSecs:300,rotSecs:20,autoAdvance:true,
+    title:"Station Challenge",holdText:"Starting soon — please stay seated",holdImg:"",
+    view:"holding",phase:"round",round:0,status:"ready",endAt:0,remaining:300000};
+}
+let state=(()=>{try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.schedule)return Object.assign(defaultState(),s)}catch(e){}return defaultState()})();
+let bc=null;try{bc=new BroadcastChannel("group-station")}catch(e){}
+function accept(m){if(m&&m.schedule&&m.rev>state.rev){state=m;onState()}}
+if(bc)bc.onmessage=e=>accept(e.data);
+window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{accept(JSON.parse(e.newValue))}catch(_){}}});
+function commit(s,det){
+  s.rev=det?state.rev+1:Math.max(state.rev+1,Date.now());
+  state=s;
+  try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){console.warn("save failed",e)}
+  if(bc)try{bc.postMessage(s)}catch(e){}
+  onState();
+}
+const dur=(s,ph)=>(ph==="rotate"?s.rotSecs:s.roundSecs)*1000;
+function startPhase(s,ph,r,at){s.phase=ph;s.round=r;s.status="running";s.endAt=at+dur(s,ph);s.remaining=dur(s,ph)}
+function setReady(s){s.status="ready";s.endAt=0;s.remaining=dur(s,s.phase)}
+function timeLeft(s,now){
+  if(s.phase==="done")return 0;
+  switch(s.status){case"ready":return dur(s,s.phase);case"running":return Math.max(0,s.endAt-now);case"paused":return s.remaining;default:return 0}
+}
+
+/* ================= ACTIONS ================= */
+function doNext(){
+  const s=clone(state),now=Date.now();
+  if(s.view==="holding"){s.view="event";return commit(s)}
+  if(s.phase==="done")return;
+  if(s.status==="ready")startPhase(s,s.phase,s.round,now);
+  else if(s.phase==="round"){
+    if(s.round>=s.rounds-1){s.phase="done";s.status="finished"}else startPhase(s,"rotate",s.round,now);
+  }else startPhase(s,"round",s.round+1,now);
+  commit(s);
+}
+function doPrev(){
+  const s=clone(state);if(s.view==="holding")return;
+  if(s.phase==="done"){s.phase="round";s.round=s.rounds-1;setReady(s)}
+  else if(s.phase==="rotate"){s.phase="round";setReady(s)}
+  else if(s.status!=="ready")setReady(s);
+  else if(s.round>0){s.round--;setReady(s)}
+  else return;
+  commit(s);
+}
+function doPause(){
+  const s=clone(state),now=Date.now();
+  if(s.view==="holding"||s.phase==="done")return;
+  if(s.status==="running"){s.remaining=Math.max(0,s.endAt-now);s.status="paused"}
+  else if(s.status==="paused"){s.status="running";s.endAt=now+s.remaining}
+  else if(s.status==="ready"){startPhase(s,s.phase,s.round,now)}
+  else return;
+  commit(s);
+}
+function doReset(){const s=clone(state);if(s.phase==="done")return;setReady(s);commit(s)}
+function doHold(){const s=clone(state);s.view=s.view==="holding"?"event":"holding";commit(s)}
+function doAdjust(sec){
+  const s=clone(state),now=Date.now();
+  if(s.status==="running")s.endAt=Math.max(now+500,s.endAt+sec*1000);
+  else if(s.status==="paused")s.remaining=Math.max(500,s.remaining+sec*1000);
+  else return;
+  commit(s);
+}
+function doJump(r){const s=clone(state);s.view="event";s.phase="round";s.round=r;setReady(s);commit(s)}
+function onExpire(){
+  const s=clone(state);
+  if(s.autoAdvance){
+    if(s.phase==="round"){
+      if(s.round>=s.rounds-1){s.phase="done";s.status="finished"}else startPhase(s,"rotate",s.round,s.endAt);
+    }else if(s.phase==="rotate")startPhase(s,"round",s.round+1,s.endAt);
+  }else{s.status="finished";s.remaining=0}
+  commit(s,true);
+}
+function nextLabel(s){
+  if(s.view==="holding")return"▶ Show Round "+(s.round+1)+" (ready)";
+  if(s.phase==="done")return"✔ Event complete";
+  const last=s.round>=s.rounds-1;
+  if(s.status==="ready")return"▶ START Round "+(s.round+1);
+  if(s.phase==="round")return last?"⏭ Finish event":(s.status==="finished"?"▶ START rotation (Round "+(s.round+2)+" next)":"⏭ Skip to rotation");
+  return s.status==="finished"?"▶ START Round "+(s.round+2):"⏭ Skip to Round "+(s.round+2);
+}
+
+/* ================= AUDIO ================= */
+let AC=null,soundOn=false,audioUnlocked=false;
+function ac(){if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C()}if(AC.state==="suspended")AC.resume();return AC}
+function tone(f,t0,d,o={}){
+  const c=ac();if(!c)return;const{type="sine",gain=.3,to=null}=o,t=c.currentTime+t0;
+  const os=c.createOscillator(),g=c.createGain();os.type=type;os.frequency.setValueAtTime(f,t);
+  if(to)os.frequency.exponentialRampToValueAtTime(to,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gain,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  os.connect(g);g.connect(c.destination);os.start(t);os.stop(t+d+.05);
+}
+const SFX={
+  heart(){tone(70,0,.2,{gain:.7,to:42});tone(70,.2,.18,{gain:.5,to:42})},
+  tense(n){ // n = 3,2,1 : rising pitch, rising urgency
+    const f={3:520,2:720,1:980}[n]||600;
+    tone(f,0,.14,{type:"square",gain:.16});tone(f*2,0,.1,{type:"sawtooth",gain:.05});
+    tone(80,0,.9,{type:"sawtooth",gain:.12,to:140+(4-n)*60});
+    if(n<=2)tone(f,.5,.14,{type:"square",gain:.16});
+    if(n===1){tone(f*1.25,.25,.1,{type:"square",gain:.14});tone(f*1.25,.75,.1,{type:"square",gain:.14})}
+  },
+  horn(){
+    tone(170,0,1.7,{type:"sawtooth",gain:.5,to:150});tone(255,0,1.7,{type:"sawtooth",gain:.28,to:228});
+    tone(340,0,1.7,{type:"square",gain:.16,to:300});tone(60,0,1.7,{type:"sine",gain:.6});
+  },
+  go(){[659,880,1175,1568].forEach((f,i)=>tone(f,i*.12,.5,{type:"triangle",gain:.3}));tone(1568,.5,.9,{type:"sine",gain:.2})}
+};
+function play(n,...a){if(soundOn)try{SFX[n](...a)}catch(e){}}
+function unlockAudio(){if(audioUnlocked)return;audioUnlocked=true;ac();$("#sndNote").classList.add("hide")}
+["pointerdown","keydown"].forEach(ev=>window.addEventListener(ev,unlockAudio,{passive:true}));
+
+/* ================= STAGE RENDERING ================= */
+const STAGE_HTML=`<div class="stage" data-v="hold" data-phase="round">
+ <div class="bg"></div><div class="shade"></div><div class="vig"></div>
+ <div class="logo"><img src="${LOGO}" alt="Vestigo"></div>
+ <div class="v v-play">
+  <div class="badge"><span class="b-lab">ROUND</span><span class="b-num">1</span><span class="b-of">/ 9</span></div>
+  <div class="hdr-r"><div class="evt"></div><div class="chip">READY</div></div>
+  <div class="timer"><div class="t-lab"></div><div class="t-dig">5:00</div></div>
+  <div class="grid"></div>
+ </div>
+ <div class="v v-hold"><div class="full"></div></div>
+ <div class="v v-done"><div class="d-big">THANK YOU!</div><div class="d-sub"></div></div>
+</div>`;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fs=n=>n.length<=9?40:n.length<=14?32:n.length<=20?26:21;
+function mountStage(container){
+  container.innerHTML=STAGE_HTML;
+  const st=container.firstElementChild,q=s=>st.querySelector(s);
+  const fit=()=>{const k=Math.min(container.clientWidth/1920,container.clientHeight/1080)||1;
+    st.style.transform=`translate(${(container.clientWidth-1920*k)/2}px,${(container.clientHeight-1080*k)/2}px) scale(${k})`};
+  new ResizeObserver(fit).observe(container);fit();
+  let lastRev=-1;
+  function build(s){
+    const isDone=s.phase==="done";
+    st.dataset.v=s.view==="holding"?"hold":isDone?"done":"play";
+    st.dataset.phase=s.phase;
+    // holding
+    q(".v-hold .full").style.backgroundImage=s.holdImg?`url(${s.holdImg})`:"";
+    q(".d-sub").textContent=s.title+" — event complete";
+    if(s.view==="holding"||isDone)return;
+    // play / rotate
+    const rot=s.phase==="rotate",show=rot?s.round+1:s.round;
+    q(".b-lab").textContent=rot?"NEXT ROUND":"ROUND";q(".b-num").textContent=show+1;q(".b-of").textContent="/ "+s.rounds;
+    q(".evt").textContent=s.title;
+    const chip=q(".chip");let ct="READY",cc="chip";
+    if(s.status==="running"){ct=rot?"ROTATE ➜":"● LIVE";cc+=rot?" rot":" live"}
+    else if(s.status==="paused"){ct="⏸ PAUSED";cc+=" paused"}
+    else if(s.status==="finished"){ct=rot?"READY TO GO":"TIME UP";cc+=" fin"}
+    chip.textContent=ct;chip.className=cc;
+    let lab;
+    if(rot)lab=s.status==="finished"?"ROTATION DONE — ROUND "+(show+1)+" NEXT":s.status==="paused"?"PAUSED — ROTATE":"ROTATE TO NEXT STATION";
+    else lab=s.status==="ready"?"READY TO START":s.status==="paused"?"PAUSED":s.status==="finished"?"TIME’S UP!":"TIME REMAINING";
+    q(".t-lab").textContent=lab;
+    const grid=q(".grid");
+    grid.innerHTML=s.stations.map((name,i)=>{
+      const teams=s.schedule[show][i].slice().sort((a,b)=>a-b);
+      return `<div class="card"><div class="num">${i+1}</div><div class="cb"><div class="sname">${esc(name)}</div><div class="teams">${
+        teams.map(t=>{const n=s.teams[t];const from=rot?`<small>from Station ${stationOf(s,s.round,t)+1}</small>`:"";
+          return `<div class="tp"><span style="font-size:${rot?Math.min(fs(n),34):fs(n)}px">${esc(n)}</span>${from}</div>`}).join("")
+      }</div></div></div>`}).join("");
+    lastRev=s.rev;
+  }
+  return function update(s,now){
+    if(lastRev!==s.rev||!st._built){build(s);st._built=true;lastRev=s.rev}
+    if(s.view==="holding"||s.phase==="done"){st.classList.remove("danger","over");return}
+    const ms=timeLeft(s,now),sec=Math.ceil(ms/1000),tm=q(".timer");
+    const rot=s.phase==="rotate";
+    q(".t-dig").textContent=rot?String(sec):Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+    const run=s.status==="running"||(s.status==="finished"&&ms===0);
+    const over=s.status==="finished"&&!rot&&ms===0,danger=s.status==="running"&&sec<=3&&sec>=1,warn=s.status==="running"&&sec<=10&&sec>3;
+    tm.classList.toggle("over",over);tm.classList.toggle("danger",danger);tm.classList.toggle("warn",warn);
+    st.classList.toggle("danger",danger);st.classList.toggle("over",over);
+  };
+}
+
+/* ================= MODE ROUTING ================= */
+let mode="",updaters=[];
+function onState(){
+  const now=Date.now();updaters.forEach(u=>u(state,now));
+  if(mode==="host")renderHost();
+}
+let lastSecKey="",lastEndKey="";
+function tick(){
+  const now=Date.now(),s=state;
+  if(s.status==="running"&&s.phase!=="done"){
+    if(now>=s.endAt){
+      const k=s.phase+s.round+":"+s.endAt;
+      if(lastEndKey!==k){lastEndKey=k;if(s.view==="event"&&now-s.endAt<3000)play(s.phase==="round"?"horn":"go")}
+      onExpire();return;
+    }
+    const sec=Math.ceil((s.endAt-now)/1000),k=s.phase+s.round+":"+sec+":"+s.endAt;
+    if(k!==lastSecKey){lastSecKey=k;
+      if(s.view==="event"){
+        if(sec<=3)play("tense",sec);
+        else if(sec<=10&&s.phase==="round")play("heart");
+      }}
+  }
+  updaters.forEach(u=>u(state,now));
+}
+setInterval(tick,100);
+
+function showMode(m){
+  mode=m;
+  ["landing","display","host"].forEach(id=>$("#"+id).classList.toggle("hide",id!==(m||"landing")));
+  updaters=[];
+  const k="gs.sound."+m;
+  const sv=localStorage.getItem(k);soundOn=sv===null?(m==="display"):sv==="1";
+  if(m==="display"){
+    updaters.push(mountStage($("#dispFit")));
+    document.title="Projector Display";
+    $("#sndNote").classList.toggle("hide",!soundOn||audioUnlocked);
+    updateSndBtn();
+  }else if(m==="host"){
+    document.title="Host Controller";
+    updaters.push(mountStage($("#hostPrev")));
+    hostInit();
+  }
+  onState();
+}
+function setSound(v){soundOn=v;localStorage.setItem("gs.sound."+mode,v?"1":"0");updateSndBtn();if(mode==="host")$("#oSound").checked=v;if(v)ac()}
+function updateSndBtn(){const b=$("#dMute");if(b)b.textContent=soundOn?"🔊 Sound on":"🔇 Sound off"}
+function route(){const h=location.hash.replace("#","");showMode(h==="host"||h==="display"?h:"")}
+window.addEventListener("hashchange",route);
+document.querySelectorAll("#landing .opt").forEach(o=>o.onclick=()=>{location.hash=o.dataset.go});
+
+/* fullscreen + idle cursor + keys */
+function toggleFs(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})}
+$("#dFs").onclick=toggleFs;$("#hFs").onclick=toggleFs;$("#dMute").onclick=()=>setSound(!soundOn);
+let idleT;function wake(){const d=$("#display");d.classList.remove("idle");clearTimeout(idleT);idleT=setTimeout(()=>d.classList.add("idle"),2500)}
+window.addEventListener("mousemove",wake);wake();
+window.addEventListener("keydown",e=>{
+  if(!mode)return;
+  const t=e.target.tagName;if(["INPUT","TEXTAREA","SELECT"].includes(t)||e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase();let h=true;
+  if(k===" "||k==="arrowright"){if(t==="BUTTON"&&k===" ")e.target.blur();doNext()}
+  else if(k==="arrowleft")doPrev();
+  else if(k==="p")doPause();
+  else if(k==="h")doHold();
+  else if(k==="f")toggleFs();
+  else if(k==="m")setSound(!soundOn);
+  else h=false;
+  if(h)e.preventDefault();
+},true);
+
+/* ================= HOST UI ================= */
+let hostReady=false,schedKey="",selChip=null;
+function hostInit(){
+  if(hostReady){return}hostReady=true;
+  $("#hOpen").onclick=()=>window.open(location.href.split("#")[0]+"#display","_blank");
+  $("#bNext").onclick=doNext;$("#bPrev").onclick=doPrev;$("#bPause").onclick=doPause;$("#bReset").onclick=doReset;$("#bHold").onclick=doHold;
+  $("#bM30").onclick=()=>doAdjust(-30);$("#bP30").onclick=()=>doAdjust(30);
+  $("#bJump").onchange=e=>{const v=e.target.value;if(v!=="")doJump(+v);e.target.value=""};
+  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{
+    document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("act",x===b));
+    document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("hide",p.id!=="pane-"+b.dataset.t));
+  });
+  $("#sRegen").onclick=()=>{const s=clone(state);s.schedule=makeSchedule(true);commit(s)};
+  $("#sReset").onclick=()=>{const s=clone(state);s.schedule=makeSchedule(false);commit(s)};
+  const lines=(id,n,def,key)=>{const v=$(id).value.split(/\r?\n/).map(x=>x.trim());const s=clone(state);s[key]=Array.from({length:n},(_,i)=>v[i]||def(i));commit(s)};
+  $("#nTeams").onchange=()=>lines("#nTeams",NT,i=>"Team "+(i+1),"teams");
+  $("#nStations").onchange=()=>lines("#nStations",NS,i=>"Station "+(i+1),"stations");
+  $("#hTitle").oninput=e=>{const s=clone(state);s.title=e.target.value;commit(s)};
+  $("#hClear").onclick=()=>{const s=clone(state);s.holdImg="";commit(s)};
+  $("#hShow").onclick=()=>{const s=clone(state);s.view="holding";commit(s)};
+  $("#hFile").onchange=e=>{
+    const f=e.target.files[0];if(!f)return;const r=new FileReader();
+    r.onload=()=>{const im=new Image();im.onload=()=>{
+      const k=Math.min(1,1600/im.width),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+      const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+      const s=clone(state);s.holdImg=c.toDataURL("image/jpeg",.88);commit(s);e.target.value="";
+    };im.src=r.result};r.readAsDataURL(f);
+  };
+  const num=(id,key,lo,hi)=>{$(id).onchange=e=>{let v=Math.round(+e.target.value);if(!(v>=lo))v=lo;if(v>hi)v=hi;const s=clone(state);s[key]=v;
+    if(key==="rounds"&&s.round>=v){s.round=v-1;if(s.phase==="rotate"||s.phase==="done"){s.phase="round";}setReady(s)}
+    if(s.status==="ready")s.remaining=dur(s,s.phase);commit(s)}};
+  num("#oRounds","rounds",1,9);num("#oRound","roundSecs",10,3600);num("#oRot","rotSecs",5,300);
+  $("#oAuto").onchange=e=>{const s=clone(state);s.autoAdvance=e.target.checked;commit(s)};
+  $("#oSound").onchange=e=>setSound(e.target.checked);
+  const test=n=>()=>{const was=soundOn;soundOn=true;ac();try{n==="tense"?(SFX.tense(3),setTimeout(()=>SFX.tense(2),1000),setTimeout(()=>SFX.tense(1),2000)):SFX[n]()}catch(e){}soundOn=was};
+  $("#tTense").onclick=test("tense");$("#tHorn").onclick=test("horn");$("#tGo").onclick=test("go");
+}
+function setVal(id,v){const el=$(id);if(document.activeElement!==el)el.value=v}
+function renderHost(){
+  const s=state,now=Date.now();
+  const ph=s.view==="holding"?"Holding slide":s.phase==="done"?"Event complete":(s.phase==="rotate"?"Rotation → Round "+(s.round+2):"Round "+(s.round+1))+" · "+s.status;
+  $("#hInfo").innerHTML=`<b>${ph}</b><span>· ${s.rounds} rounds · ${s.autoAdvance?"Auto-advance":"Manual"}</span>`;
+  const nb=$("#bNext");nb.textContent=nextLabel(s);nb.disabled=s.phase==="done"&&s.view!=="holding";
+  $("#bPause").textContent=s.status==="paused"?"▶ Resume":s.status==="ready"?"▶ Start":"⏸ Pause";
+  $("#bHold").classList.toggle("on",s.view==="holding");$("#bHold").textContent=s.view==="holding"?"🖼 Holding: ON":"🖼 Holding Slide";
+  const j=$("#bJump");j.innerHTML='<option value="">Jump to round…</option>'+Array.from({length:s.rounds},(_,i)=>`<option value="${i}">Round ${i+1}</option>`).join("");
+  setVal("#nTeams",s.teams.join("\n"));setVal("#nStations",s.stations.join("\n"));
+  setVal("#hTitle",s.title);
+  setVal("#oRounds",s.rounds);setVal("#oRound",s.roundSecs);setVal("#oRot",s.rotSecs);
+  $("#oAuto").checked=s.autoAdvance;$("#oSound").checked=soundOn;
+  const th=$("#hThumb");if(s.holdImg){th.src=s.holdImg;th.classList.remove("hide")}else th.classList.add("hide");
+  renderSchedule();
+}
+function renderSchedule(){
+  const s=state,st=scheduleStats(s);
+  const key=JSON.stringify([s.schedule,s.rounds,s.teams,s.stations,s.view==="event"?s.round:-1,s.phase,selChip]);
+  if(key===schedKey)return;schedKey=key;
+  $("#sStats").innerHTML=`<span class="stat ${st.repSt?"bad":"good"}">Repeat stations: ${st.repSt}</span><span class="stat ${st.repPair?"bad":"good"}">Repeat matchups: ${st.repPair}</span><span class="stat">Distinct matchups: ${st.uniquePairs}</span>`;
+  const seen=Array.from({length:NT},()=>new Set());
+  let h='<table class="sch"><tr><th>Round</th>'+s.stations.map((n,i)=>`<th title="${esc(n)}">S${i+1}<br><span style="font-weight:400">${esc(n.length>12?n.slice(0,11)+"…":n)}</span></th>`).join("")+"</tr>";
+  for(let r=0;r<s.rounds;r++){
+    h+=`<tr class="${s.view==="event"&&s.round===r&&s.phase!=="done"?"cur":""}"><th class="rh">R${r+1}<br><button class="btn" data-show="${r}">Show</button></th>`;
+    const newSeen=[];
+    s.schedule[r].forEach((c,sti)=>{
+      h+="<td>"+c.map((t,k)=>{const rep=seen[t].has(sti);newSeen.push([t,sti]);
+        const sel=selChip&&selChip.r===r&&selChip.s===sti&&selChip.k===k;
+        return `<span class="ch${sel?" sel":""}${rep?" rep":""}" data-r="${r}" data-s="${sti}" data-k="${k}" title="${esc(s.teams[t])}">${esc(s.teams[t])}</span>`}).join("")+"</td>";
+    });
+    newSeen.forEach(([t,i])=>seen[t].add(i));
+    h+="</tr>";
+  }
+  $("#sTable").innerHTML=h+"</table>";
+  $("#sTable").querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>doJump(+b.dataset.show));
+  $("#sTable").querySelectorAll(".ch").forEach(c=>c.onclick=()=>{
+    const p={r:+c.dataset.r,s:+c.dataset.s,k:+c.dataset.k};
+    if(!selChip||selChip.r!==p.r){selChip=p;schedKey="";return renderSchedule()}
+    if(selChip.s===p.s&&selChip.k===p.k){selChip=null;schedKey="";return renderSchedule()}
+    const n=clone(state),a=n.schedule[p.r][selChip.s],b=n.schedule[p.r][p.s];
+    [a[selChip.k],b[p.k]]=[b[p.k],a[selChip.k]];selChip=null;commit(n);
+  });
+}
+
+route();
+</script>
+</body>
+</html>
