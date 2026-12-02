@@ -150,13 +150,13 @@ table.sch tr.cur td,table.sch tr.cur th.rh{background:#0e3a5a}
     <div class="opt" data-go="host"><b>🎛 Host / Controller</b><span>Control rounds, timer, schedule, holding slide and settings.</span></div>
     <div class="opt" data-go="display"><b>📽 Projector Display</b><span>Clean full-screen view for a room. Open one per screen.</span></div>
   </div>
-  <p>All windows must be on the same device &amp; browser. Open one Host window and one Projector Display window per room — they stay in sync automatically.</p>
+  <p>Online sync on: any device can open the Projector Display. Online sync off: all windows must be on the same computer &amp; browser.</p>
 </div>
 
 <!-- ============ DISPLAY ============ -->
 <div id="display" class="hide">
   <div class="fit" id="dispFit"></div>
-  <div class="dbar"><button id="dMute">🔊 Sound</button><button id="dFs">⛶ Fullscreen</button></div>
+  <div class="dbar"><span id="dSync" style="align-self:center;font-size:14px;background:rgba(0,0,0,.65);padding:8px 12px;border-radius:10px"></span><button id="dMute">🔊 Sound</button><button id="dFs">⛶ Fullscreen</button></div>
   <div class="snd-note hide" id="sndNote">🔊 Click anywhere once to enable sound</div>
 </div>
 
@@ -165,6 +165,8 @@ table.sch tr.cur td,table.sch tr.cur th.rh{background:#0e3a5a}
   <div class="hbar">
     <img src="assets/logo.png" alt="Vestigo">
     <h2>Station Rotation — Host Controller</h2>
+    <span id="hSync" style="font-size:13px"></span>
+    <button class="btn" id="hPin">🔑 PIN</button>
     <button class="btn" id="hOpen">📽 Open Projector Window</button>
     <button class="btn" id="hFs">⛶ Fullscreen</button>
   </div>
@@ -219,7 +221,7 @@ table.sch tr.cur td,table.sch tr.cur th.rh{background:#0e3a5a}
           <img class="thumb hide" id="hThumb">
           <div class="row" style="margin-top:6px"><button class="btn" id="hClear">Back to default picture</button><button class="btn pri" id="hShow">Show holding slide now</button></div>
         </div>
-        <div class="hint">A custom image fills the whole screen and is saved in this browser (localStorage) and synced to all projector windows. Large images are auto-resized.</div>
+        <div class="hint">A custom image fills the whole screen and stays on this device only (it is not sent online) (localStorage) and synced to all projector windows. Large images are auto-resized.</div>
       </div>
       <div class="pane hide" id="pane-set">
         <div class="two">
@@ -246,6 +248,56 @@ const LOGO="assets/logo.png";
 const $=s=>document.querySelector(s);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const NT=18,NS=9;
+
+/* ================= ONLINE SYNC (Supabase, optional) =================
+   Fill both values to sync across different computers. Leave empty = same-device sync only. */
+const SB_URL="https://iagtaesduiaeojdvoafu.supabase.co",SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlhZ3RhZXNkdWlhZW9qZHZvYWZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxMjg1MjEsImV4cCI6MjA5OTcwNDUyMX0.qUprt1Oihq7_DSDeZHyoiwz4hYwIsZKKnd2pXRnan6c";
+const ONLINE=!!(SB_URL&&SB_KEY);
+let clockOff=0,canWrite=false,syncOK=false,syncStarted=false,pin=localStorage.getItem("gs.pin")||"",pushT=null,lastPushedRev=0;
+function tnow(){return Date.now()+clockOff}   // server-aligned clock so all devices agree on time
+async function sb(path,body){
+  const r=await fetch(SB_URL+"/rest/v1/"+path,{method:body===undefined?"GET":"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+SB_KEY,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok)throw new Error("HTTP "+r.status);return r.json();
+}
+function updateSyncUI(){
+  let txt,ok=true;
+  if(!ONLINE){txt="Local only (same device)";ok=false}
+  else if(!syncOK){txt="○ Offline — retrying";ok=false}
+  else txt=mode==="host"?(canWrite?"● Online · controlling":"● Online · read-only (no PIN)"):"● Online";
+  for(const id of["#hSync","#dSync"]){const e=$(id);if(e){e.textContent=txt;e.style.color=ok?"#58e08e":"#ffb020"}}
+}
+function setSync(v){if(syncOK!==v){syncOK=v;updateSyncUI()}}
+async function syncClock(){const t0=Date.now(),n=await sb("rpc/server_now",{}),t1=Date.now();clockOff=n-(t0+t1)/2}
+function schedulePush(){if(!ONLINE||mode!=="host"||!canWrite)return;clearTimeout(pushT);pushT=setTimeout(doPush,250)}
+async function doPush(){
+  const s=state;
+  try{const ok=await sb("rpc/set_state",{p_pin:pin,p_state:Object.assign({},s,{holdImg:""})});
+    if(ok===true)lastPushedRev=s.rev;else{canWrite=false}setSync(true);updateSyncUI();
+  }catch(e){setSync(false)}
+}
+async function pull(){
+  try{
+    const rows=await sb("station_state?id=eq.1&select=state"),m=rows[0]&&rows[0].state;setSync(true);
+    if(m&&m.schedule){
+      if(m.rev>state.rev){m.holdImg=state.holdImg;state=m;try{localStorage.setItem(KEY,JSON.stringify(m))}catch(e){}onState()}
+      else if(mode==="host"&&canWrite&&state.rev>m.rev&&state.rev!==lastPushedRev)schedulePush();
+    }else if(mode==="host"&&canWrite)schedulePush();
+  }catch(e){setSync(false)}
+}
+function startSync(){
+  if(!ONLINE||syncStarted)return;syncStarted=true;
+  syncClock().catch(()=>{});setInterval(()=>syncClock().catch(()=>{}),30000);
+  pull();setInterval(pull,1000);
+}
+async function ensurePin(force){
+  if(!ONLINE||mode!=="host")return;let p=force?"":pin;
+  for(;;){
+    if(!p){p=prompt("Host PIN (needed to control all screens):");if(p===null){canWrite=false;updateSyncUI();return}}
+    try{if(await sb("rpc/check_pin",{p_pin:p})===true){pin=p;localStorage.setItem("gs.pin",p);canWrite=true;updateSyncUI();schedulePush();return}}
+    catch(e){canWrite=false;updateSyncUI();return}
+    alert("Wrong PIN");p="";
+  }
+}
 
 /* ================= SCHEDULE ================= */
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -290,10 +342,11 @@ function accept(m){if(m&&m.schedule&&m.rev>state.rev){state=m;onState()}}
 if(bc)bc.onmessage=e=>accept(e.data);
 window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{accept(JSON.parse(e.newValue))}catch(_){}}});
 function commit(s,det){
-  s.rev=det?state.rev+1:Math.max(state.rev+1,Date.now());
+  s.rev=det?state.rev+1:Math.max(state.rev+1,tnow());
   state=s;
   try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){console.warn("save failed",e)}
   if(bc)try{bc.postMessage(s)}catch(e){}
+  schedulePush();
   onState();
 }
 const dur=(s,ph)=>(ph==="rotate"?s.rotSecs:s.roundSecs)*1000;
@@ -306,7 +359,7 @@ function timeLeft(s,now){
 
 /* ================= ACTIONS ================= */
 function doNext(){
-  const s=clone(state),now=Date.now();
+  const s=clone(state),now=tnow();
   if(s.view==="holding"){s.view="event";return commit(s)}
   if(s.phase==="done")return;
   if(s.status==="ready")startPhase(s,s.phase,s.round,now);
@@ -325,7 +378,7 @@ function doPrev(){
   commit(s);
 }
 function doPause(){
-  const s=clone(state),now=Date.now();
+  const s=clone(state),now=tnow();
   if(s.view==="holding"||s.phase==="done")return;
   if(s.status==="running"){s.remaining=Math.max(0,s.endAt-now);s.status="paused"}
   else if(s.status==="paused"){s.status="running";s.endAt=now+s.remaining}
@@ -336,7 +389,7 @@ function doPause(){
 function doReset(){const s=clone(state);if(s.phase==="done")return;setReady(s);commit(s)}
 function doHold(){const s=clone(state);s.view=s.view==="holding"?"event":"holding";commit(s)}
 function doAdjust(sec){
-  const s=clone(state),now=Date.now();
+  const s=clone(state),now=tnow();
   if(s.status==="running")s.endAt=Math.max(now+500,s.endAt+sec*1000);
   else if(s.status==="paused")s.remaining=Math.max(500,s.remaining+sec*1000);
   else return;
@@ -458,12 +511,12 @@ function mountStage(container){
 /* ================= MODE ROUTING ================= */
 let mode="",updaters=[];
 function onState(){
-  const now=Date.now();updaters.forEach(u=>u(state,now));
+  const now=tnow();updaters.forEach(u=>u(state,now));
   if(mode==="host")renderHost();
 }
 let lastSecKey="",lastEndKey="";
 function tick(){
-  const now=Date.now(),s=state;
+  const now=tnow(),s=state;
   if(s.status==="running"&&s.phase!=="done"){
     if(now>=s.endAt){
       const k=s.phase+s.round+":"+s.endAt;
@@ -483,6 +536,7 @@ setInterval(tick,100);
 
 function showMode(m){
   mode=m;
+  if(ONLINE&&m==='display')state=defaultState(); // viewers always follow the server
   ["landing","display","host"].forEach(id=>$("#"+id).classList.toggle("hide",id!==(m||"landing")));
   updaters=[];
   const k="gs.sound."+m;
@@ -497,6 +551,8 @@ function showMode(m){
     updaters.push(mountStage($("#hostPrev")));
     hostInit();
   }
+  if(ONLINE&&m){startSync();if(m==='host')ensurePin()}
+  updateSyncUI();
   onState();
 }
 function setSound(v){soundOn=v;localStorage.setItem("gs.sound."+mode,v?"1":"0");updateSndBtn();if(mode==="host")$("#oSound").checked=v;if(v)ac()}
@@ -528,6 +584,7 @@ window.addEventListener("keydown",e=>{
 let hostReady=false,schedKey="",selChip=null;
 function hostInit(){
   if(hostReady){return}hostReady=true;
+  $("#hPin").onclick=()=>ensurePin(true);$("#hPin").style.display=ONLINE?"":"none";
   $("#hOpen").onclick=()=>window.open(location.href.split("#")[0]+"#display","_blank");
   $("#bNext").onclick=doNext;$("#bPrev").onclick=doPrev;$("#bPause").onclick=doPause;$("#bReset").onclick=doReset;$("#bHold").onclick=doHold;
   $("#bM30").onclick=()=>doAdjust(-30);$("#bP30").onclick=()=>doAdjust(30);
@@ -563,7 +620,7 @@ function hostInit(){
 }
 function setVal(id,v){const el=$(id);if(document.activeElement!==el)el.value=v}
 function renderHost(){
-  const s=state,now=Date.now();
+  const s=state,now=tnow();
   const ph=s.view==="holding"?"Holding slide":s.phase==="done"?"Event complete":(s.phase==="rotate"?"Rotation → Round "+(s.round+2):"Round "+(s.round+1))+" · "+s.status;
   $("#hInfo").innerHTML=`<b>${ph}</b><span>· ${s.rounds} rounds · ${s.autoAdvance?"Auto-advance":"Manual"}</span>`;
   const nb=$("#bNext");nb.textContent=nextLabel(s);nb.disabled=s.phase==="done"&&s.view!=="holding";
